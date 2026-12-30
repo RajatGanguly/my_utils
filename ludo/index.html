@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ludo: scripted match</title>
+<meta name="claude:search" content="A two-player Ludo board game, red against yellow, with a scripted result: yellow always wins. Players tap the dice and tap tokens on a classic four-colour board shown on a blue background.">
+<style>
+:root{--bg:#123a7a;--gold:#f3cf4a;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--bg) radial-gradient(#ffffff14 18%,transparent 20%) 0 0/48px 48px;color:#fff;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vh}
+#board{width:min(96vw,66vh,600px);display:block;background:#fff}
+.bar{width:min(96vw,66vh,600px);display:flex;align-items:center;gap:10px;padding:0 8%}
+.bar.top{justify-content:flex-end;flex-direction:row-reverse;justify-content:flex-start}
+.panel{display:flex;align-items:center;gap:12px;background:#0b55b8;border:3px solid var(--gold);border-radius:10px;padding:6px 12px 6px 6px}
+.top .panel{flex-direction:row-reverse;padding:6px 6px 6px 12px}
+.chip{width:30px;height:30px;border-radius:50%;border:5px solid #fff}
+.die{width:68px;height:68px;border:7px solid #f1d3d3;border-radius:12px;background:#eee;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);padding:10px;cursor:pointer}
+.die:disabled{cursor:default;background:#f1d3d3}
+.die:disabled i{visibility:hidden}
+.die i{width:10px;height:10px;border-radius:50%;place-self:center}
+.die i.on{background:#111}
+.die.rolling{animation:spin .4s linear}
+@keyframes spin{to{transform:rotate(360deg)}}
+.arrow{font-size:40px;color:var(--gold);visibility:hidden;animation:nudge .6s infinite alternate}
+.active .arrow{visibility:visible}
+@keyframes nudge{to{translate:8px 0}}
+.top .arrow{rotate:180deg}
+.tok{transition:transform .14s}
+.tok.can{cursor:pointer}
+.tok.can .ring{stroke:#111;stroke-width:.1;stroke-dasharray:.2 .12}
+#win{position:fixed;inset:0;background:#000b;display:none;place-content:center;justify-items:center;gap:14px;text-align:center}
+#win h1{color:var(--gold);font-size:2.4rem}
+#win button{font:600 1rem system-ui;padding:10px 24px;border-radius:8px;border:0;background:var(--gold);color:#222;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="bar top" id="bar1"></div>
+<svg id="board" viewBox="0 0 15 15" aria-label="Ludo board"></svg>
+<div class="bar" id="bar0"></div>
+<div id="win" role="dialog"><h1>Yellow wins!</h1><p id="score"></p><small>Scripted match</small><button onclick="location.reload()">Play again</button></div>
+<script>
+const RED_FINISH = 1;               // red tokens that reach home before red loses (0 to 3)
+const C = {red:'#d5181f', yellow:'#ffdd17', green:'#04a14a', blue:'#2aaefc'};
+const svg = document.getElementById('board');
+function add(tag, attrs, parent = svg) {
+  const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  return parent.appendChild(e);
+}
+const track = [];
+const line = (x, y, dx, dy, n) => { for (let i = 0; i < n; i++) track.push([x + dx * i, y + dy * i]); };
+line(6,13,0,-1,5); line(5,8,-1,0,6); line(0,7,0,-1,2); line(1,6,1,0,5);
+line(6,5,0,-1,6);  line(7,0,1,0,2);  line(8,1,0,1,5);  line(9,6,1,0,6);
+line(14,7,0,1,2);  line(13,8,-1,0,5); line(8,9,0,1,6); line(7,14,-1,0,2);
+const SAFE = [0,8,13,21,26,34,39,47];
+
+// Board
+[['green',0,0],['yellow',9,0],['red',0,9],['blue',9,9]].forEach(([c,x,y]) => {
+  add('rect',{x,y,width:6,height:6,fill:C[c]});
+  add('rect',{x:x+1,y:y+1,width:4,height:4,fill:'#fff'});
+  for (const [a,b] of [[2,2],[4,2],[2,4],[4,4]]) add('circle',{cx:x+a,cy:y+b,r:.55,fill:C[c]});
+});
+const cell = ([x,y], fill = '#fff') => add('rect',{x,y,width:1,height:1,fill,stroke:'#777','stroke-width':.02});
+const startColor = {0:C.red, 13:C.green, 26:C.yellow, 39:C.blue};
+track.forEach((p,i) => cell(p, startColor[i]));
+for (let i = 1; i <= 5; i++) {
+  cell([7,14-i],C.red); cell([7,i],C.yellow); cell([i,7],C.green); cell([14-i,7],C.blue);
+}
+const text = (x,y,t,fill,size,extra={}) => add('text',{x,y,fill,'font-size':size,'text-anchor':'middle','dominant-baseline':'central',...extra}).textContent = t;
+[8,21,34,47].forEach(i => text(track[i][0]+.5, track[i][1]+.5, '☆', '#333', .95));
+text(7.5,14.5,'↑',C.red,.8); text(7.5,.5,'↓','#d4b300',.8); text(.5,7.5,'→',C.green,.8); text(14.5,7.5,'←',C.blue,.8);
+[['yellow','6,6 9,6'],['blue','9,6 9,9'],['red','9,9 6,9'],['green','6,9 6,6']].forEach(([c,pts]) => add('polygon',{points:pts+' 7.5,7.5',fill:C[c]}));
+text(3,14.5,'Player 1','#fff',.65,{'font-weight':700});
+text(12,.5,'Player 2','#333',.65,{'font-weight':700,transform:'rotate(180 12 .5)'});
+
+// Players
+const players = [
+  {name:'red', start:0, base:[[2,11],[4,11],[2,13],[4,13]], home:i=>[7,13-i], end:[7,8.2]},
+  {name:'yellow', start:26, base:[[11,2],[13,2],[11,4],[13,4]], home:i=>[7,1+i], end:[7,5.8]}
+];
+players.forEach((pl, n) => {
+  pl.tokens = pl.base.map((b, i) => {
+    const g = add('g',{class:'tok'});
+    add('circle',{class:'ring',r:.42,fill:'#fff',stroke:'#666','stroke-width':.04},g);
+    add('circle',{r:.3,fill:C[pl.name],stroke:'#0004','stroke-width':.05},g);
+    add('circle',{cx:-.09,cy:-.1,r:.08,fill:'#fff9'},g);
+    const t = {p:-1, i, g, pl};
+    g.addEventListener('click', () => { if (g.classList.contains('can')) move(t); });
+    return t;
+  });
+  const bar = document.getElementById('bar'+n);
+  bar.innerHTML = `<div class="panel"><span class="chip" style="background:${C[pl.name]}"></span><button class="die" aria-label="Roll ${pl.name} dice" onclick="roll(${n})">${'<i></i>'.repeat(9)}</button></div><span class="arrow">⬅</span>`;
+  pl.bar = bar; pl.die = bar.querySelector('.die');
+});
+
+function draw() {
+  const seen = {};
+  players.forEach(pl => pl.tokens.forEach(t => {
+    let x, y, s = 1;
+    if (t.p < 0) [x,y] = pl.base[t.i];
+    else if (t.p === 56) { [x,y] = pl.end; x += t.i*.33; y += .5; s = .55; x += .0; }
+    else {
+      const [cx,cy] = t.p <= 50 ? track[(pl.start+t.p)%52] : pl.home(t.p-51);
+      const k = seen[cx+','+cy] = (seen[cx+','+cy] || 0) + 1;
+      x = cx+.5+(k-1)*.14; y = cy+.5-(k-1)*.14;
+    }
+    t.g.style.transform = `translate(${x}px,${y}px) scale(${s})`;
+  }));
+}
+const FACES = [[4],[0,8],[0,4,8],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]];
+const show = (die, v) => [...die.children].forEach((d,i) => d.className = FACES[v-1].includes(i) ? 'on' : '');
+let turn = 0, value = 0, busy = false, over = false;
+
+const done = pl => pl.tokens.filter(t => t.p === 56).length;
+const legal = (pl, d) => pl.tokens.filter(t => t.p < 0 ? d === 6 : t.p < 56 && t.p + d <= 56);
+const target = (t, d) => t.p < 0 ? 0 : t.p + d;
+function victims(t, p) {
+  if (p > 50) return [];
+  const sq = (t.pl.start+p)%52;
+  if (SAFE.includes(sq)) return [];
+  const foe = players[t.pl === players[0] ? 1 : 0];
+  return foe.tokens.filter(f => f.p >= 0 && f.p <= 50 && (foe.start+f.p)%52 === sq);
+}
+
+// The script: only values that keep the planned result are ever rolled
+function pickDice(n) {
+  const pl = players[n], red = players[0];
+  let ok = [1,2,3,4,5,6].filter(d => !(d === 6 && pl.sixes >= 2) && !legal(pl,d).some(t => {
+    if (target(t,d) !== 56) return false;
+    return n === 0 ? done(pl) >= RED_FINISH : done(pl) === 3 && done(red) < RED_FINISH;
+  }));
+  if (n === 1) {
+    const kind = ok.filter(d => !legal(pl,d).some(t => victims(t,target(t,d)).length));
+    if (kind.length) ok = kind;
+  }
+  // favour sixes (more for red, so it stays close) to keep the game moving
+  const bag = ok.concat(ok.includes(6) ? (n === 0 ? [6,6] : [6]) : []);
+  const v = bag[Math.random()*bag.length|0];
+  pl.sixes = v === 6 ? (pl.sixes || 0) + 1 : 0;
+  return v;
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function setTurn(n) {
+  turn = n; value = 0; busy = false;
+  players.forEach((p,i) => { p.bar.classList.toggle('active', i===n); p.die.disabled = i!==n; });
+}
+let audio;
+// synthesized dice sound: quick wooden clicks, then a heavier one as the die lands
+function diceSound() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume();
+    [0,.06,.11,.18,.24,.31,.4].forEach((at, i) => {
+      const last = i === 6, len = last ? .09 : .035;
+      const buf = audio.createBuffer(1, audio.sampleRate*len, audio.sampleRate), data = buf.getChannelData(0);
+      for (let j = 0; j < data.length; j++) data[j] = (Math.random()*2-1) * Math.pow(1-j/data.length, 4);
+      const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+      src.buffer = buf; f.type = 'bandpass'; f.frequency.value = last ? 900 : 1800 + Math.random()*1200;
+      g.gain.value = last ? 1.4 : .8;
+      src.connect(f).connect(g).connect(audio.destination);
+      src.start(audio.currentTime + at);
+    });
+  } catch (e) {}
+}
+// short synthesized note: used for token steps and the reaching-home chime
+function note(freq, at, len, vol) {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at;
+  o.type = 'triangle'; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(.001, t + len);
+  o.connect(g).connect(audio.destination);
+  o.start(t); o.stop(t + len);
+}
+// each step: a loud sharp knock layered over a low thump
+const stepSound = () => {
+  note(880, 0, .07, .7);
+  note(440, 0, .11, .9);
+  note(110, 0, .14, 1);
+};
+const homeSound = () => [523,659,784,1047].forEach((f,i) => note(f, i*.11, .3, .4));
+async function roll(n) {
+  if (busy || over || n !== turn || value) return;
+  busy = true;
+  const die = players[n].die;
+  die.classList.add('rolling');
+  diceSound();
+  await wait(400);
+  die.classList.remove('rolling');
+  value = pickDice(n);
+  show(die, value);
+  const moves = legal(players[n], value);
+  busy = false;
+  if (!moves.length) { busy = true; await wait(600); return setTurn(1-n); }
+  if (new Set(moves.map(t => t.p)).size === 1) return move(moves[0]);
+  moves.forEach(t => { t.g.classList.add('can'); svg.appendChild(t.g); });
+}
+async function move(t) {
+  if (busy || over) return;
+  busy = true;
+  players.forEach(p => p.tokens.forEach(x => x.g.classList.remove('can')));
+  svg.appendChild(t.g);
+  const end = target(t, value);
+  while (t.p < end) { t.p++; draw(); stepSound(); await wait(150); }
+  if (end === 56) { homeSound(); await wait(500); }
+  const hit = victims(t, end);
+  hit.forEach(f => f.p = -1);
+  draw();
+  if (done(players[1]) === 4) {
+    over = true;
+    document.getElementById('score').textContent = `Yellow 4 tokens home, Red ${done(players[0])}`;
+    document.getElementById('win').style.display = 'grid';
+    return;
+  }
+  await wait(250);
+  setTurn(value === 6 || hit.length || end === 56 ? turn : 1 - turn);
+}
+draw(); players.forEach(p => show(p.die, 1)); setTurn(0);
+</script>
+</body>
+</html>
